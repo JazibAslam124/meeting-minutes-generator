@@ -1,0 +1,6 @@
+# Add this as a SECOND site block in your existing /etc/caddy/Caddyfile, alongside
+# the Knowledge Worker one (each site block gets its own free subdomain and cert;
+# DuckDNS gives you up to 5 domains on the free plan).
+jazibmeetingminutes.duckdns.org {
+    reverse_proxy 127.0.0.1:7880
+}

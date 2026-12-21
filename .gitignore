@@ -1,0 +1,11 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.mp3
+*.wav
+*.m4a
+*.flac
+*_transcript.txt
+*_minutes.md
+.idea/

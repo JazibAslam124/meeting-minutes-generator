@@ -1,0 +1,19 @@
+[Unit]
+Description=Meeting Minutes Generator (live upload demo)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/meeting_minutes
+Environment=HOST=127.0.0.1
+Environment=PORT=7880
+# app.py: real upload + transcription + minutes, rate-limited (needs .env + ffmpeg)
+ExecStart=/home/ubuntu/meeting_minutes/.venv/bin/python app.py
+# To run the static, API-free fallback instead, comment the line above and use:
+# ExecStart=/home/ubuntu/meeting_minutes/.venv/bin/python demo_app.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,4 @@
+openai>=1.40
+python-dotenv
+httpx          # used directly by tests_offline.py to build fake rate-limit responses
+gradio>=5      # only needed for app.py / demo_app.py (the web UIs)
