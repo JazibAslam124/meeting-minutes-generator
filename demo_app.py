@@ -1,113 +1,48 @@
-"""Public demo: drag-and-drop an audio file, get a transcript and minutes back, live.
+"""Read-only demo page: shows one real transcript + minutes pair, produced earlier by
+minutes.py. Makes no API calls, needs no API key, and is safe to deploy publicly:
+nobody can trigger a transcription or spend your Groq quota from this page.
 
-Unlike demo_app.py (the static read-only page), this one actually calls Whisper and
-an LLM on whatever the visitor uploads. That's a real cost and a real privacy surface,
-so several limits apply and are shown on the page:
-  - duration and file-size caps, so one upload can't eat the whole daily quota or time out
-  - per-visitor and per-day request limits (throttle.py)
-  - the uploaded file is only ever used from Gradio's own temp storage and the
-    short-lived temp directory inside transcribe.transcribe(); nothing is written
-    to permanent disk or kept after the request finishes
-  - errors shown to visitors are generic; details go to the server log only
-"""
+To update the example, run minutes.py on a real recording, then copy the two output
+files into sample/ as transcript.txt and minutes.md (see sample/README.md)."""
 import os
-import subprocess
-import time
+from pathlib import Path
 
 import gradio as gr
-from dotenv import load_dotenv
 
-from minutes import MODEL, client, write_minutes
-from throttle import RateLimiter
-from transcribe import STT_MODEL, api_transcriber, transcribe
-
-load_dotenv()
-
-MAX_SECONDS = int(os.getenv("MAX_AUDIO_SECONDS", "480"))  # 8 minutes
-MAX_MB = int(os.getenv("MAX_AUDIO_MB", "15"))
-limiter = RateLimiter(
-    per_ip=int(os.getenv("LIMIT_PER_IP_HOUR", "3")),
-    per_day=int(os.getenv("LIMIT_PER_DAY", "15")),
-)
-
-NOTE = (
-    f"Upload an audio file (mp3, wav, m4a...) up to {MAX_SECONDS // 60} minutes and "
-    f"{MAX_MB} MB. It's transcribed with Whisper ({STT_MODEL}) and summarised with an "
-    f"LLM ({MODEL}). **Don't upload private or sensitive recordings** — this is a public "
-    "demo, the audio is sent to a third-party API for transcription, and this demo is "
-    "rate-limited, so please keep clips short and use test/sample material."
-)
+SAMPLE_DIR = Path(__file__).with_name("sample")
 
 
-def client_ip(request):
-    if request is None:
-        return "unknown"
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+def read(name, placeholder):
+    path = SAMPLE_DIR / name
+    try:
+        text = path.read_text(encoding="utf-8").strip()
+        return text if text else placeholder
+    except FileNotFoundError:
+        return placeholder
 
 
-def duration_seconds(path):
-    out = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-         "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
-        capture_output=True, text=True, timeout=15,
+TRANSCRIPT = read("transcript.txt", "(no sample transcript yet — see sample/README.md)")
+MINUTES = read("minutes.md", "(no sample minutes yet — see sample/README.md)")
+SOURCE = read("source.txt", "Sample recording and its source are not configured yet.")
+
+with gr.Blocks(title="Meeting Minutes Generator — demo") as demo:
+    gr.Markdown(
+        "# Meeting Minutes Generator\n"
+        "Turns a meeting recording into a timestamped transcript and structured minutes "
+        "(summary, decisions, action items) using Whisper and an LLM.\n\n"
+        "This page shows one real example end to end. It's read-only: there's no upload "
+        "here, since transcribing audio is slow (minutes, not seconds) and costs API "
+        "quota, which a public page can't offer for free. "
+        "The [GitHub repo](https://github.com/) has the full command-line tool to run on "
+        "your own recordings."
     )
-    return float(out.stdout.strip())
+    gr.Markdown(f"**Source:** {SOURCE}")
 
-
-def process(audio_path, context, request: gr.Request):
-    if not audio_path:
-        return "Upload an audio file first.", ""
-
-    allowed, note = limiter.allow(client_ip(request))
-    if not allowed:
-        return note, ""
-
-    size_mb = os.path.getsize(audio_path) / 1_000_000
-    if size_mb > MAX_MB:
-        return f"That file is {size_mb:.1f} MB; this demo only accepts up to {MAX_MB} MB.", ""
-
-    try:
-        dur = duration_seconds(audio_path)
-    except Exception as err:
-        print(f"ffprobe failed: {err!r}")
-        dur = None
-    if dur and dur > MAX_SECONDS:
-        return (f"That clip is {dur / 60:.1f} minutes; this demo only processes clips up "
-                f"to {MAX_SECONDS // 60} minutes."), ""
-
-    try:
-        run = api_transcriber(client, None, context.strip() or None)
-        transcript = transcribe(audio_path, run)
-        minutes_text = write_minutes(transcript)
-    except Exception as err:
-        print(f"processing failed: {err!r}")  # details stay server-side only
-        return "Sorry, something went wrong processing that file. Please try again.", ""
-
-    return minutes_text, transcript
-
-
-with gr.Blocks(title="Meeting Minutes Generator") as demo:
-    gr.Markdown("# Meeting Minutes Generator\nDrop in a short audio clip and get a transcript plus structured minutes, live.")
-    gr.Markdown(NOTE)
-
-    with gr.Row():
-        with gr.Column(scale=1):
-            audio = gr.Audio(sources=["upload"], type="filepath", label="Audio file")
-            context = gr.Textbox(label="Context (optional)", placeholder="e.g. names and jargon to spell correctly")
-            run_btn = gr.Button("Generate minutes", variant="primary")
-        with gr.Column(scale=2):
-            with gr.Tabs():
-                with gr.Tab("Minutes (output)"):
-                    minutes_out = gr.Markdown()
-                with gr.Tab("Transcript (input)"):
-                    transcript_out = gr.Textbox(lines=18)
-
-    run_btn.click(process, [audio, context], [minutes_out, transcript_out])
-
-demo.queue(default_concurrency_limit=2, max_size=10)
+    with gr.Tabs():
+        with gr.Tab("Minutes (output)"):
+            gr.Markdown(MINUTES)
+        with gr.Tab("Transcript (input)"):
+            gr.Markdown(f"```\n{TRANSCRIPT}\n```")
 
 if __name__ == "__main__":
     demo.launch(
